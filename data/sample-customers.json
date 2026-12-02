@@ -1,0 +1,13 @@
+{
+  "_note": "Test customers used only when CRM_API_URL is empty. Key = WhatsApp number with country code, no + sign. Add your own number here to test the 'existing customer' journey.",
+  "919999900001": {
+    "name": "Rahul Sharma",
+    "email": "rahul@example.com",
+    "bookings": [
+      { "ref": "VR-1023", "service": "Tailoring", "status": "Completed", "date": "2026-09-14", "details": "2 kurtas stitched with customer-provided fabric." },
+      { "ref": "VR-1101", "service": "Home Renovation", "status": "In Progress", "date": "2026-11-02", "details": "Living-room interior redesign. Site visit done; floor plan being prepared." },
+      { "ref": "VR-1088", "service": "Designer Services", "status": "Completed", "date": "2026-10-05", "details": "Bridal lehenga design consultation." },
+      { "ref": "VR-0990", "service": "Concierge", "status": "Completed", "date": "2026-08-21", "details": "Event venue arrangement." }
+    ]
+  }
+}
