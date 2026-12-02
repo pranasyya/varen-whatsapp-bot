@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Varen · Team Inbox</title>
+<style>
+  :root { --bg:#f5f3ef; --panel:#fff; --ink:#1f1d1a; --muted:#77716a; --line:#e6e1da; --accent:#7a4b2a; --agent:#fdf0e3; --cust:#fff; --bot:#eef3ee; --warn:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); background:var(--panel); display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.2px; }
+  header .hint { color:var(--muted); font-size:13px; }
+  main { flex:1; display:flex; min-height:0; }
+  #list { width:340px; border-right:1px solid var(--line); overflow-y:auto; background:var(--panel); }
+  .item { padding:12px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .item:hover, .item.active { background:#faf7f3; }
+  .item .top { display:flex; justify-content:space-between; gap:8px; }
+  .item .name { font-weight:600; }
+  .item .last { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tag { font-size:11px; padding:2px 7px; border-radius:10px; background:#eee; color:#555; white-space:nowrap; }
+  .tag.agent { background:var(--accent); color:#fff; }
+  .badge { background:var(--warn); color:#fff; border-radius:10px; font-size:11px; padding:1px 7px; margin-left:6px; }
+  #chat { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #chatHead { padding:12px 18px; border-bottom:1px solid var(--line); background:var(--panel); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  #chatHead .who { font-weight:600; margin-right:auto; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:7px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #msgs { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:72%; padding:8px 12px; border-radius:10px; border:1px solid var(--line); white-space:pre-wrap; word-wrap:break-word; }
+  .msg .meta { font-size:11px; color:var(--muted); margin-bottom:2px; }
+  .msg.customer { background:var(--cust); align-self:flex-start; }
+  .msg.bot { background:var(--bot); align-self:flex-end; }
+  .msg.agent { background:var(--agent); align-self:flex-end; }
+  .msg.system { align-self:center; background:transparent; border:none; color:var(--muted); font-size:12px; }
+  #warn { display:none; padding:8px 18px; background:#fdecea; color:var(--warn); font-size:13px; }
+  #compose { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); background:var(--panel); }
+  #compose textarea { flex:1; resize:none; height:58px; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+  #empty { margin:auto; color:var(--muted); }
+  #customerBox { font-size:12px; color:var(--muted); padding:0 18px 8px; background:var(--panel); border-bottom:1px solid var(--line); display:none; }
+  @media (max-width:760px) { #list { width:42%; } .msg { max-width:90%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Varen · Team Inbox</h1>
+  <span class="hint">Chats waiting for a person are at the top. Updates every few seconds.</span>
+</header>
+<main>
+  <div id="list"></div>
+  <section id="chat">
+    <div id="empty">Select a chat on the left.</div>
+  </section>
+</main>
+<script>
+let current = null;
+let lastWaiting = 0;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const time = (t) => new Date(t).toLocaleString([], { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' });
+
+function beep() {
+  try { const a = new AudioContext(); const o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); setTimeout(() => { o.stop(); a.close(); }, 180); } catch {}
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+async function loadList() {
+  const list = await api('/api/conversations');
+  const waiting = list.filter((c) => c.mode === 'agent').reduce((n, c) => n + c.unread, 0);
+  if (waiting > lastWaiting) { beep(); document.title = `(${waiting}) Varen · Team Inbox`; }
+  if (!waiting) document.title = 'Varen · Team Inbox';
+  lastWaiting = waiting;
+  $('#list').innerHTML = list.map((c) => `
+    <div class="item ${c.phone === current ? 'active' : ''}" onclick="openChat('${c.phone}')">
+      <div class="top">
+        <span class="name">${esc(c.name || '+' + c.phone)}${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</span>
+        <span class="tag ${c.mode}">${c.mode === 'agent' ? 'Needs person' : 'Bot'}</span>
+      </div>
+      <div class="last">${esc(c.handoverReason && c.mode === 'agent' ? '⚑ ' + c.handoverReason : c.lastMessage)}</div>
+    </div>`).join('') || '<p style="padding:16px;color:#777">No chats yet.</p>';
+}
+
+async function openChat(phone) {
+  current = phone;
+  await renderChat(true);
+  loadList();
+}
+
+async function renderChat(scroll) {
+  if (!current) return;
+  const c = await api('/api/conversations/' + current);
+  const box = $('#msgs');
+  const atBottom = box ? box.scrollHeight - box.scrollTop - box.clientHeight < 60 : true;
+  const draft = $('#text') ? $('#text').value : '';
+  const cust = c.customer ? `Customer record: ${esc(c.customer.name)} · ${c.customer.bookings.length} booking(s): ${c.customer.bookings.map((b) => esc(b.ref + ' ' + b.service + ' – ' + b.status)).join(', ')}` : 'Not found in CRM (new customer)';
+  $('#chat').innerHTML = `
+    <div id="chatHead">
+      <span class="who">${esc(c.name || '')} +${c.phone} <span class="tag ${c.mode}">${c.mode === 'agent' ? 'You are handling this' : 'Bot is handling this'}</span></span>
+      ${c.mode === 'agent'
+        ? `<button onclick="release()">Hand back to bot</button>`
+        : `<button onclick="takeover()">Take over chat</button>`}
+    </div>
+    <div id="customerBox" style="display:block">${cust}</div>
+    <div id="warn">⚠ More than 24 hours since the customer's last message. WhatsApp will not deliver a normal reply until they message again (or you send an approved template).</div>
+    <div id="msgs">${c.messages.map((m) => `
+      <div class="msg ${m.from}"><div class="meta">${m.from === 'customer' ? 'Customer' : m.from === 'bot' ? 'Bot' : m.from === 'agent' ? 'Team' : ''} · ${time(m.at)}</div>${esc(m.text)}</div>`).join('')}
+    </div>
+    <div id="compose">
+      <textarea id="text" placeholder="Type your reply to the customer… (Ctrl+Enter to send)"></textarea>
+      <button class="primary" onclick="reply()">Send</button>
+    </div>`;
+  $('#warn').style.display = c.windowOpen ? 'none' : 'block';
+  $('#text').value = draft;
+  $('#text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) reply(); });
+  if (scroll || atBottom) $('#msgs').scrollTop = 1e9;
+}
+
+async function reply() {
+  const text = $('#text').value.trim();
+  if (!text) return;
+  try {
+    await api(`/api/conversations/${current}/reply`, { method: 'POST', body: JSON.stringify({ text }) });
+    $('#text').value = '';
+  } catch (e) { alert('Not sent: ' + e.message); }
+  renderChat(true); loadList();
+}
+async function takeover() { await api(`/api/conversations/${current}/takeover`, { method: 'POST', body: '{}' }); renderChat(); loadList(); }
+async function release() {
+  if (!confirm('Hand this chat back to the bot? The customer will get a short message.')) return;
+  await api(`/api/conversations/${current}/release`, { method: 'POST', body: '{}' }); renderChat(); loadList();
+}
+
+loadList();
+setInterval(() => { loadList().catch(() => {}); renderChat(false).catch(() => {}); }, 4000);
+</script>
+</body>
+</html>
